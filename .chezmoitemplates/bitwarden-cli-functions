@@ -1,35 +1,46 @@
-# Interactive Bitwarden CLI commands shared by bash and zsh.
+# Bitwarden helpers shared by bash/zsh. Global persistence is explicitly opt-in.
+_bw_session() { "$HOME/.local/share/dotfiles/bw-session/session" "$@"; }
 unlock-bw() {
-    case $- in
-        *x*) printf '%s\n' 'Disable shell tracing before unlocking.' >&2; return 1 ;;
+    case $- in *x*) printf '%s\n' 'Disable shell tracing before unlocking.' >&2; return 1;; esac
+    local bw_global=0 bw_key
+    case ${1:-} in
+        '') ;;
+        -g|--global|global) bw_global=1; shift;;
+        -h|--help) printf '%s\n' 'Usage: unlock-bw [-g|--global]'; return 0;;
+        *) printf '%s\n' 'Usage: unlock-bw [-g|--global]' >&2; return 2;;
     esac
-    if ! command -v bw >/dev/null 2>&1; then
-        printf '%s\n' 'Bitwarden CLI (bw) is required.' >&2
-        return 127
-    fi
+    [ "$#" -eq 0 ] || { printf '%s\n' 'Usage: unlock-bw [-g|--global]' >&2; return 2; }
     if [ -n "${BW_SESSION:-}" ] && command bw unlock --check >/dev/null 2>&1; then
-        return 0
+        bw_key=$BW_SESSION
+    else
+        if ! command bw login --check >/dev/null; then
+            printf '%s\n' 'Check your Bitwarden CLI login with bw login.' >&2; return 1
+        fi
+        bw_key=$(command bw unlock --raw) || return "$?"
+        case $bw_key in ''|*[!a-zA-Z0-9+/=_-]*) printf '%s\n' 'Invalid Bitwarden session response.' >&2; return 1;; esac
+        if ! (export BW_SESSION="$bw_key"; command bw unlock --check >/dev/null 2>&1); then
+            printf '%s\n' 'Bitwarden CLI did not accept the new session key.' >&2; return 1
+        fi
     fi
-    if ! command bw login --check >/dev/null; then
-        printf '%s\n' 'Check your Bitwarden CLI login with bw login.' >&2
-        return 1
-    fi
-
-    local bw_key
-    bw_key=$(command bw unlock --raw) || return "$?"
-    case "$bw_key" in
-        ''|*[!a-zA-Z0-9+/=_-]*) printf '%s\n' 'Invalid Bitwarden session response.' >&2; return 1 ;;
-    esac
-    if ! (export BW_SESSION="$bw_key"; command bw unlock --check >/dev/null 2>&1); then
-        printf '%s\n' 'Bitwarden CLI did not accept the new session key.' >&2
-        return 1
+    if [ "$bw_global" -eq 1 ]; then
+        printf '%s\n' "$bw_key" | _bw_session write || return "$?"
     fi
     export BW_SESSION="$bw_key"
 }
-
 lock-bw() {
-    local bw_lock_rc=0
+    case $- in *x*) printf '%s\n' 'Disable shell tracing before locking.' >&2; return 1;; esac
+    [ "$#" -eq 0 ] || { printf '%s\n' 'Usage: lock-bw' >&2; return 2; }
+    local bw_lock_rc=0 bw_clear_rc=0
     command bw lock || bw_lock_rc=$?
-    unset BW_SESSION || return "$?"
-    return "$bw_lock_rc"
+    _bw_session clear || bw_clear_rc=$?
+    unset BW_SESSION
+    [ "$bw_lock_rc" -eq 0 ] || return "$bw_lock_rc"
+    return "$bw_clear_rc"
 }
+# No provider query during shell startup. Missing/invalid state is not imported.
+case $- in *x*) ;; *)
+if [ -x "$HOME/.local/share/dotfiles/bw-session/session" ]; then
+    _bw_start_key=$(_bw_session read 2>/dev/null) && export BW_SESSION="$_bw_start_key"
+    unset _bw_start_key
+fi
+esac

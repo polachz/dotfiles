@@ -1,0 +1,68 @@
+#!/bin/sh
+# Runtime credentials are data, never shell code. No Python/jq dependency.
+case $- in *x*) printf '%s\n' 'Disable shell tracing before using Bitwarden sessions.' >&2; exit 1;; esac
+bw_error() { printf 'bw-session: %s\n' "$*" >&2; }
+bw_file() {
+    if [ -n "${DOTFILES_BW_SESSION_FILE:-}" ]; then
+        bw_state_file=$DOTFILES_BW_SESSION_FILE
+    else
+        bw_state_file=${XDG_STATE_HOME:-$HOME/.local/state}/bw-session/session.json
+    fi
+    case $bw_state_file in /*) ;; *) bw_error 'session path must be absolute'; return 1;; esac
+    bw_state_dir=${bw_state_file%/*}
+}
+bw_private() {
+    [ ! -L "$1" ] || { bw_error 'refusing a symlink for session storage'; return 1; }
+    if [ "$(uname -s)" = Darwin ]; then
+        bw_stat=$(stat -f '%u %Lp' "$1") || return 1
+    else
+        bw_stat=$(stat -c '%u %a' "$1") || return 1
+    fi
+    [ "${bw_stat%% *}" = "$(id -u)" ] || { bw_error 'session storage has another owner'; return 1; }
+    bw_mode=${bw_stat#* }
+    case $bw_mode in *00) ;; *) bw_error 'session storage must be private (0700 directory, 0600 file)'; return 1;; esac
+}
+bw_read() {
+    bw_file || return 1
+    [ -e "$bw_state_file" ] || { [ ! -L "$bw_state_file" ] || return 1; return 3; }
+    [ -f "$bw_state_file" ] || { bw_error 'session storage is not a regular file'; return 1; }
+    bw_private "$bw_state_dir" && bw_private "$bw_state_file" || return 1
+    [ "$(wc -c < "$bw_state_file")" -le 8192 ] || { bw_error 'session file is too large'; return 1; }
+    bw_document=$(cat "$bw_state_file") || return 1
+    case $bw_document in '{}') return 3;; esac
+    # Accept only the exact schema written by both native implementations.
+    bw_key=$(printf '%s\n' "$bw_document" | sed -n 's/^{"BW_SESSION":"\([A-Za-z0-9+\/_=-][A-Za-z0-9+\/_=-]*\)"}$/\1/p')
+    case $bw_key in ''|*[!a-zA-Z0-9+/=_-]*) bw_error 'invalid session file'; return 1;; esac
+    [ "$bw_document" = "{\"BW_SESSION\":\"$bw_key\"}" ] || { bw_error 'invalid session file'; return 1; }
+    printf '%s\n' "$bw_key"
+}
+bw_write() {
+    bw_file || return 1
+    if [ "$1" = write ]; then
+        bw_key=''
+        IFS= read -r bw_key || [ -n "$bw_key" ] || return 1
+        case $bw_key in ''|*[!a-zA-Z0-9+/=_-]*) bw_error 'invalid session response'; return 1;; esac
+        [ "${#bw_key}" -le 4096 ] || return 1
+    fi
+    umask 077
+    [ ! -L "$bw_state_dir" ] || { bw_error 'refusing a symlink for session storage'; return 1; }
+    if [ ! -d "$bw_state_dir" ]; then mkdir -p "$bw_state_dir" || return 1; fi
+    bw_private "$bw_state_dir" || return 1
+    if [ -e "$bw_state_file" ] || [ -L "$bw_state_file" ]; then
+        [ -f "$bw_state_file" ] && bw_private "$bw_state_file" || return 1
+    fi
+    bw_temp=$(mktemp "$bw_state_dir/.session.XXXXXXXX") || return 1
+    trap 'rm -f "$bw_temp"' EXIT HUP INT TERM
+    chmod 600 "$bw_temp" || return 1
+    if [ "$1" = write ]; then printf '{"BW_SESSION":"%s"}\n' "$bw_key" > "$bw_temp" || return 1
+    else printf '{}\n' > "$bw_temp" || return 1; fi
+    mv -f "$bw_temp" "$bw_state_file" || return 1
+    trap - EXIT HUP INT TERM
+}
+bw_action=${1:-}
+[ "$#" -gt 0 ] && shift
+case $bw_action in
+    read) bw_read;;
+    write|clear) bw_write "$bw_action";;
+    *) bw_error 'expected read, write or clear'; exit 2;;
+esac
