@@ -43,7 +43,13 @@ The shared file is compact JSON (`{"BW_SESSION":"..."}`), or `{}` when cleared:
 The file is runtime state, **not a chezmoi target**. Never `chezmoi add` it,
 synchronize it, print it in an AI conversation, or include it in backups.
 POSIX writes use a private directory (0700), private file (0600), and atomic
-replacement. Windows uses a protected ACL for the current account and atomic
+replacement. Every POSIX ancestor must be owned by root or the current user
+and must not be writable by another user, except for trusted sticky directories
+such as `/tmp`. Protected directory symlinks are resolved to a validated physical
+path; the session file itself must not be a symlink. A custom path through a
+shared non-sticky directory is rejected even if its final directory is private.
+These checks trust root and the current account; they do not isolate processes
+running under the same account. Windows uses a protected ACL for the current account and atomic
 replacement. Readers reject insecure storage and parse data without `eval` or
 `source`. Shell startup is offline and silently ignores absent/invalid state.
 The file need not exist until the first global unlock or lock.
@@ -62,7 +68,7 @@ an older persisted key; publish the current session with `unlock-bw --global`.
 
 `lock-bw` attempts both `bw lock` and removal of the persisted key, even when
 one fails, and clears the current shell key. An error is reported when CLI
-locking or file cleanup fails. Clearing the file does not unset other running
+locking or file cleanup fails; PowerShell preserves both errors when both fail. Clearing the file does not unset other running
 processes' environments: successful **`bw lock`** is what revokes the vault
 session. There is no timeout/automatic expiry added by this feature.
 

@@ -76,6 +76,26 @@ switch ($parts) {
     Assert-Test (-not $env:BW_SESSION) 'failed lock still clears local key'
     Assert-Test (([IO.File]::ReadAllText($env:DOTFILES_BW_SESSION_FILE)).Trim() -eq '{}') 'failed lock still removes persisted key'
     $env:DOTFILES_BW_TEST_LOCK_EXIT = $null
+    $originalWriter = (Get-Item Function:\Write-DotfilesBwSession).ScriptBlock
+    try {
+        function global:Write-DotfilesBwSession { throw 'Fixture cleanup failure.' }
+        foreach ($lockExit in @('0','7')) {
+            $env:DOTFILES_BW_TEST_LOCK_EXIT = $lockExit
+            $env:BW_SESSION = $env:DOTFILES_BW_TEST_KEY
+            $failure = $null
+            try { $null = lock-bw } catch { $failure = $_.Exception }
+            Assert-Test ($null -ne $failure) 'cleanup failure is reported'
+            Assert-Test (-not $env:BW_SESSION) 'cleanup failure still clears environment'
+            Assert-Test ($failure.Message.Contains('Fixture cleanup failure.')) 'cleanup error preserved'
+            if ($lockExit -eq '7') {
+                Assert-Test ($failure.Message.Contains('exit code 7')) 'CLI error preserved alongside cleanup error'
+                Assert-Test ($failure.InnerExceptions.Count -eq 2) 'both failures captured structurally'
+            }
+        }
+    } finally {
+        Set-Item Function:\global:Write-DotfilesBwSession -Value $originalWriter
+        $env:DOTFILES_BW_TEST_LOCK_EXIT = $null
+    }
     [IO.File]::WriteAllText($env:DOTFILES_BW_SESSION_FILE,'{"BW_SESSION":"$(bad)"}')
     $failed = $false
     try { $null = Read-DotfilesBwSession } catch { $failed = $true }

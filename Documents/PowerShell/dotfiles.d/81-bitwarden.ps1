@@ -115,15 +115,23 @@ function global:unlock-bw {
 }
 function global:lock-bw {
     $PSNativeCommandUseErrorActionPreference = $false
+    $failures = [Collections.Generic.List[Exception]]::new()
     try {
         $bw = Get-Command bw -CommandType Application,ExternalScript -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $bw) { throw 'Bitwarden CLI (bw) is required.' }
         & $bw lock
         if ($LASTEXITCODE -ne 0) { throw "Bitwarden CLI lock failed (exit code $LASTEXITCODE)." }
+    } catch {
+        $failures.Add($_.Exception)
     } finally {
         $env:BW_SESSION = $null
-        Write-DotfilesBwSession
+        try { Write-DotfilesBwSession }
+        catch { $failures.Add($_.Exception) }
     }
+    if ($failures.Count -gt 1) {
+        throw [AggregateException]::new('Bitwarden CLI lock and session cleanup both failed.', $failures.ToArray())
+    }
+    if ($failures.Count -eq 1) { throw $failures[0] }
 }
 # Startup is offline and silent; malformed/insecure state is never evaluated.
 try {
