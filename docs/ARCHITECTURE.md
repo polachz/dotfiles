@@ -310,6 +310,20 @@ thin native wrapper per shell that calls the shared script for the heavy
 logic and applies the result in its own context — the pattern already used
 by `edit-aliases`/the WSL2 SSH-agent bridge.
 
+### Optional shared Bitwarden session
+
+`unlock-bw --global` publishes a runtime-only session file for subsequent shell
+startup. Bash/zsh share `.chezmoitemplates/bitwarden-cli-functions`, fish has
+native function/conf.d files, and Windows PowerShell has its native `81-bitwarden`
+fragment. The POSIX data-file helper is deployed under
+`~/.local/share/dotfiles/bw-session/session` on Mac/Linux, independent of the
+Linux-workstation-only installer under `.local/libexec`. Windows uses .NET and
+native ACLs in its profile fragment. No `bw` command wrapper or PATH change is
+installed. The runtime state paths are ignored by chezmoi; do not deploy an
+`empty_` target or run a provisioning script that would erase an active session.
+See [Bitwarden CLI session](ALIASES.md#bitwarden-cli-session) for the trust and
+process-inheritance limits.
+
 ## 9. Terminal, prompt, and editor
 
 **Native prompt** (root=red, user=green) is a first-class, universally

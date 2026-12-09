@@ -103,3 +103,11 @@ helpers/**
 # helpers/deploy-agent-rules.sh, not to $HOME).
 agent-rules
 agent-rules/**
+
+# Bitwarden global session is runtime state, never managed or synchronized.
+.local/state/bw-session
+AppData/Local/bw-session
+{{ if eq .chezmoi.os "windows" }}
+.local/share/dotfiles/bw-session
+.config/fish/conf.d/81-bitwarden.fish
+{{ end }}
