@@ -321,7 +321,7 @@ Linux-workstation-only installer under `.local/libexec`. Windows uses .NET and
 native ACLs in its profile fragment. No `bw` command wrapper or PATH change is
 installed. The runtime state paths are ignored by chezmoi; do not deploy an
 `empty_` target or run a provisioning script that would erase an active session.
-See [Bitwarden CLI session](ALIASES.md#bitwarden-cli-session) for the trust and
+See [Bitwarden CLI sessions](BITWARDEN.md) for the trust and
 process-inheritance limits.
 
 ## 9. Terminal, prompt, and editor

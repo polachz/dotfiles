@@ -13,6 +13,7 @@ physically cannot decrypt work secrets, and vice versa. One data model drives
 | This file | First-time setup, what gets installed, day-to-day quick reference |
 | [`docs/DAILY_WORKFLOW.md`](docs/DAILY_WORKFLOW.md) | Doing anything day-to-day: changing a file, adding an alias, syncing machines, recovering from a broken state |
 | [`docs/ALIASES.md`](docs/ALIASES.md) | Looking up (or adding) an alias, environment variable, or shell function |
+| [`docs/BITWARDEN.md`](docs/BITWARDEN.md) | Installing Bitwarden CLI, unlocking/locking, and sharing sessions across shells |
 | [`docs/SSH_HOSTS.md`](docs/SSH_HOSTS.md) | Adding or editing an SSH host, plain or encrypted |
 | [`docs/ENCRYPTION_SETUP.md`](docs/ENCRYPTION_SETUP.md) | Setting up encryption on a new profile, or rotating/recovering keys |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | You need the "why" behind a design decision |
@@ -623,6 +624,7 @@ key only, C: EJSON key with evault re-seal, D: full re-key).
 │   ├── DAILY_WORKFLOW.md            # Operator runbook — day-to-day scenarios, recovery
 │   ├── ENCRYPTION_SETUP.md          # Key generation, verification, rotation
 │   ├── ALIASES.md                   # Generated alias/env/function reference
+│   ├── BITWARDEN.md                 # CLI installation, session lifecycle, and security limits
 │   └── SSH_HOSTS.md                 # How-to: add/edit an SSH host, plain or encrypted
 ├── bootstrap.sh                     # Self-contained installer (curl/wget entry point, macOS/Linux)
 ├── bootstrap.ps1                    # Self-contained installer (Windows, PowerShell)
