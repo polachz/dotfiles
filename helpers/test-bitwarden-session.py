@@ -94,6 +94,43 @@ esac
             self.assertNotEqual(self.helper(action,TOKEN+'\n' if action=='write' else None).returncode,0)
         self.assertEqual(other.read_text(),'untouched')
 
+    def test_shared_nonsticky_ancestor_is_rejected_for_read_write_and_clear(self):
+        shared=self.root/'shared';shared.mkdir(mode=0o777);shared.chmod(0o777)
+        private=shared/'private';private.mkdir(mode=0o700)
+        session=private/'session.json'
+        document=json.dumps({'BW_SESSION':TOKEN},separators=(',',':'))+'\n'
+        session.write_text(document);session.chmod(0o600)
+        self.env['DOTFILES_BW_SESSION_FILE']=str(session)
+        for action in ('read','write','clear'):
+            value=TOKEN+'\n' if action=='write' else None
+            p=self.helper(action,value)
+            self.assertNotEqual(p.returncode,0)
+            self.assertIn('ancestry',p.stderr)
+            self.assertEqual(session.read_text(),document)
+        session.unlink();os.mkfifo(session,0o600)
+        p=self.helper('read')
+        self.assertNotEqual(p.returncode,0)
+        self.assertIn('ancestry',p.stderr)
+
+    def test_untrusted_alias_is_rejected_but_protected_alias_is_anchored(self):
+        private=self.root/'private';private.mkdir(mode=0o700)
+        shared=self.root/'shared';shared.mkdir(mode=0o777);shared.chmod(0o777)
+        (shared/'alias').symlink_to(private,target_is_directory=True)
+        self.env['DOTFILES_BW_SESSION_FILE']=str(shared/'alias/session.json')
+        self.assertNotEqual(self.helper('write',TOKEN+'\n').returncode,0)
+        self.assertFalse((private/'session.json').exists())
+        # An alias under a trusted owner-only parent is stable against other UIDs.
+        (self.root/'protected-alias').symlink_to(private,target_is_directory=True)
+        self.env['DOTFILES_BW_SESSION_FILE']=str(self.root/'protected-alias/session.json')
+        self.assertEqual(self.helper('write',TOKEN+'\n').returncode,0)
+        self.assertEqual(self.helper('read').stdout.strip(),TOKEN)
+
+    def test_private_state_below_root_sticky_tmp_is_usable(self):
+        with tempfile.TemporaryDirectory(prefix='dotfiles-bw-sticky-',dir='/tmp') as directory:
+            self.env['DOTFILES_BW_SESSION_FILE']=str(Path(directory)/'state/session.json')
+            self.assertEqual(self.helper('write',TOKEN+'\n').returncode,0)
+            self.assertEqual(self.helper('read').stdout.strip(),TOKEN)
+
     def test_invalid_write_preserves_previous_session(self):
         self.helper('write',TOKEN+'\n')
         for value in ('','bad secret\n','$(injection)\n','x'*5000+'\n'):
@@ -133,12 +170,21 @@ esac
         for name in ('bash','zsh','fish'):
             for code in (0,7):
                 self.helper('write',TOKEN+'\n')
-                env={**self.env,'DOTFILES_BW_TEST_LOCK_EXIT':str(code)}
-                p=self.shell(name,'lock-bw',env=env)
-                self.assertEqual(p.returncode,code,p.stderr)
-                self.assertEqual(self.state.read_text(),'{}\n')
-                p=self.shell(name,'test -z "$BW_SESSION"')
+                env={**self.env,'DOTFILES_BW_TEST_LOCK_EXIT':str(code),'BW_SESSION':TOKEN}
+                if name=='fish':
+                    probe=('lock-bw; set -l bw_test_rc $status; '
+                           'test -z "$BW_SESSION"; set -l bw_test_clear $status; '
+                           'printf "%s %s\n" $bw_test_rc $bw_test_clear')
+                else:
+                    probe=('lock-bw; bw_test_rc=$?; '
+                           'test -z "${BW_SESSION:-}"; bw_test_clear=$?; '
+                           'printf "%s %s\n" "$bw_test_rc" "$bw_test_clear"')
+                p=self.shell(name,probe,env=env)
                 self.assertEqual(p.returncode,0,p.stderr)
+                actual_code,clear_status=map(int,p.stdout.split())
+                self.assertEqual(actual_code,code,p.stderr)
+                self.assertEqual(clear_status,0,'lock-bw retained BW_SESSION in '+name)
+                self.assertEqual(self.state.read_text(),'{}\n')
 
     def test_invalid_args_do_not_unlock_or_persist(self):
         for name in ('bash','zsh','fish'):
